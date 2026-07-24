@@ -53,6 +53,23 @@ enum RepAddressType {
   BILLING
 }
 
+/// Mirrors src/domain/value-objects/group-status.ts exactly.
+enum GroupStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  SOFT_DELETED
+}
+
+/// ⚠️ Proposed — mirrors RepAddressType values; confirm this is the correct
+///    set of address categories for a Group (Employer) before migrating.
+enum GroupAddressType {
+  MAILING
+  BUSINESS
+  HOME
+  BILLING
+}
+
 // ─── Rep (core Party-Role record) ────────────────────────────────────────────
 
 model Rep {
@@ -255,6 +272,105 @@ model PartyRelationship {
   @@unique([repId, groupId, relationshipType])
   @@index([tenantId])
   @@map("party_relationships")
+}
+
+// ─── Group (Party-Role record, Employer) ─────────────────────────────────────
+// Maps to the Group aggregate: GroupProfile + GroupContact value objects, plus
+// GroupStatus. Logo/cover photo fields are metadata only (external storage
+// reference) — file bytes are never stored here.
+
+model Group {
+  id       String @id @default(uuid())
+  tenantId String
+
+  // Profile — maps to GroupProfile value object
+  groupName String
+  groupCode String?
+  taxId     String?
+  industry  String?
+  type      String?
+
+  // Contact — maps to GroupContact value object
+  contactFirstName String
+  contactLastName  String
+  contactEmail     String
+  contactPhone     String?
+  contactFax       String?
+
+  status GroupStatus @default(PENDING)
+
+  /// Metadata only — external storage reference (e.g. S3 key); file bytes are not stored here.
+  logoUrl              String?
+  logoUploadedAt       DateTime?
+  coverPhotoUrl        String?
+  coverPhotoUploadedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  addresses       GroupAddress[]
+  displaySettings GroupDisplaySettings?
+
+  @@index([tenantId])
+  @@map("groups")
+}
+
+// ─── Group Address Book ──────────────────────────────────────────────────────
+// Mirrors RepAddress.
+
+model GroupAddress {
+  id           String           @id @default(uuid())
+  tenantId     String
+  groupId      String
+  type         GroupAddressType
+  address1     String
+  address2     String?
+  city         String
+  state        String
+  zip          String
+  isPrimary    Boolean          @default(false)
+  uspsVerified Boolean          @default(false)
+  isActive     Boolean          @default(true)
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
+  @@map("group_addresses")
+}
+
+// ─── Group Display Settings ──────────────────────────────────────────────────
+// Storefront/display preferences for a Group.
+//
+// One-to-one with Group: a single Group has at most one display-settings row
+// (decided by the Coordinator/product).
+
+model GroupDisplaySettings {
+  id           String  @id @default(uuid())
+  tenantId     String
+  groupId      String  @unique
+  themeId      String?
+  displayName  String?
+  displayEmail String?
+  displayPhone String?
+
+  isDisplayAbout Boolean @default(true)
+  isDisplayEmail Boolean @default(true)
+  isDisplayPhone Boolean @default(true)
+  isNoAddCart    Boolean @default(false)
+
+  appointmentUrl      String?
+  skipValidationEmail Boolean @default(false)
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
+  @@map("group_display_settings")
 }
 
 // ─── Transactional Outbox ─────────────────────────────────────────────────────
