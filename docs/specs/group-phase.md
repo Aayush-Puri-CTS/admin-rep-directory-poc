@@ -45,3 +45,18 @@ Acceptance criteria (TESTABLE):
 - Every new table is tenant-scoped (tenantId + @@index([tenantId])) and @@map'd to snake_case.
 - PR flags: Tier C -> requires DB/Prisma-familiar reviewer; flag the one-to-many-vs-one-to-one
   choice for GroupDisplaySettings and any invented address-type enum as proposed decisions.
+
+## Task 3 — #21 Rep<->Group relationships (SPLIT)
+### Part A (this ticket, Tier B/C) — Rep<->Group query side + persistence
+- Implement PrismaPartyRelationshipRepository.findGroupsByRepId (currently a throwing stub -> live 500).
+- Add inverse: given a Group, find its servicing Rep (findServicingRepByGroupId).
+- Complete the half-stubbed save() upsert (today writes outbox events but never persists the row).
+- Uses existing PartyRelationship model + SERVICES_GROUP. No schema change.
+- Reuse the exact existing type name (SERVICES_GROUP) — do not introduce a second name.
+- "with size" (member count) is DEFERRED to Part B (no Member model exists yet).
+### Part B (DEFERRED to a separate follow-up ticket, Tier C) — Group<->Member
+- Relationship name: EMPLOYER_OF (product decision, 2026-07-27).
+- BLOCKED: no Member model/table exists; PartyRelationship.repId is a required FK to Rep and
+  cannot represent a Group<->Member link. Requires a schema change (member dimension or a
+  separate relationship model) => Tier C, needs DB/Prisma reviewer. Must stay optional per
+  Member (CLAUDE.md rule 3). Coordinator cannot create Zoho tickets (read-only) — human to file it.
