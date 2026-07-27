@@ -47,6 +47,23 @@ export interface FakeGroupDisplaySettingsRow {
   updatedAt: Date;
 }
 
+export interface FakeGroupAddressRow {
+  id: string;
+  tenantId: string;
+  groupId: string;
+  type: string;
+  address1: string;
+  address2: string | null;
+  city: string;
+  state: string;
+  zip: string;
+  isPrimary: boolean;
+  uspsVerified: boolean;
+  isActive: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export interface FakePartyRelationshipRow {
   id: string;
   tenantId: string;
@@ -78,6 +95,26 @@ export function makeFakeGroupRow(overrides: Partial<FakeGroupRow> = {}): FakeGro
     logoUploadedAt: null,
     coverPhotoUrl: null,
     coverPhotoUploadedAt: null,
+    createdAt: new Date('2026-01-01'),
+    updatedAt: new Date('2026-01-01'),
+    ...overrides,
+  };
+}
+
+export function makeFakeGroupAddressRow(overrides: Partial<FakeGroupAddressRow> = {}): FakeGroupAddressRow {
+  return {
+    id: 'addr-1',
+    tenantId: 'tenant-a',
+    groupId: 'group-1',
+    type: 'MAILING',
+    address1: '123 Main St',
+    address2: null,
+    city: 'Springfield',
+    state: 'IL',
+    zip: '62704',
+    isPrimary: true,
+    uspsVerified: false,
+    isActive: true,
     createdAt: new Date('2026-01-01'),
     updatedAt: new Date('2026-01-01'),
     ...overrides,
@@ -133,19 +170,30 @@ export function makeFakeTenantPrismaForGroup(
   seedGroups: FakeGroupRow[] = [],
   seedDisplaySettings: FakeGroupDisplaySettingsRow[] = [],
   seedRelationships: FakePartyRelationshipRow[] = [],
+  seedAddresses: FakeGroupAddressRow[] = [],
 ) {
   const groups = new Map(seedGroups.map((g) => [g.id, g]));
   const displaySettings = new Map(seedDisplaySettings.map((d) => [d.groupId, d]));
   const relationships = new Map(seedRelationships.map((r) => [r.id, r]));
+  const groupAddresses = new Map(seedAddresses.map((a) => [a.id, a]));
+  const outboxEvents: Array<Record<string, unknown>> = [];
 
   function scopedTx(tenantId: string) {
     return {
       group: {
-        findUnique: async ({ where }: { where: { id: string }; include?: { displaySettings?: boolean } }) => {
+        findUnique: async ({
+          where,
+        }: {
+          where: { id: string };
+          include?: { addresses?: boolean; displaySettings?: boolean };
+        }) => {
           const row = groups.get(where.id);
           if (!row || row.tenantId !== tenantId) return null;
           const settings = displaySettings.get(row.id) ?? null;
-          return { ...row, displaySettings: settings };
+          const addresses = Array.from(groupAddresses.values()).filter(
+            (a) => a.groupId === row.id && a.tenantId === tenantId,
+          );
+          return { ...row, displaySettings: settings, addresses };
         },
         findMany: async ({
           where = {},
@@ -169,6 +217,70 @@ export function makeFakeTenantPrismaForGroup(
           Array.from(groups.values())
             .filter((g) => g.tenantId === tenantId)
             .filter((g) => matchesSearchWhere(g, where)).length,
+        upsert: async ({
+          where,
+          create,
+          update,
+        }: {
+          where: { id: string };
+          create: Record<string, unknown>;
+          update: Record<string, unknown>;
+        }) => {
+          const existing = groups.get(where.id);
+          // Mirrors the tenant_isolation policy's WITH CHECK: an UPDATE that would
+          // touch a row outside the active tenant is rejected, not silently applied.
+          if (existing && existing.tenantId !== tenantId) {
+            throw new Error('row-level security policy violation on "groups"');
+          }
+          const row = (existing ? { ...existing, ...update } : { ...create, tenantId }) as FakeGroupRow;
+          groups.set(where.id, row);
+          return row;
+        },
+      },
+      groupAddress: {
+        deleteMany: async ({ where }: { where: { groupId: string } }) => {
+          for (const [key, row] of groupAddresses) {
+            if (row.groupId === where.groupId && row.tenantId === tenantId) {
+              groupAddresses.delete(key);
+            }
+          }
+        },
+        createMany: async ({ data }: { data: Array<Partial<FakeGroupAddressRow> & { id: string; groupId: string }> }) => {
+          for (const entry of data) {
+            const row: FakeGroupAddressRow = {
+              tenantId,
+              isActive: true,
+              address2: null,
+              uspsVerified: false,
+              isPrimary: false,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+              ...entry,
+            } as FakeGroupAddressRow;
+            groupAddresses.set(row.id, row);
+          }
+        },
+      },
+      groupDisplaySettings: {
+        deleteMany: async ({ where }: { where: { groupId: string } }) => {
+          displaySettings.delete(where.groupId);
+        },
+        upsert: async ({
+          where,
+          create,
+          update,
+        }: {
+          where: { groupId: string };
+          create: Record<string, unknown>;
+          update: Record<string, unknown>;
+        }) => {
+          const existing = displaySettings.get(where.groupId);
+          const row = (
+            existing ? { ...existing, ...update } : { tenantId, ...create }
+          ) as FakeGroupDisplaySettingsRow;
+          displaySettings.set(where.groupId, row);
+          return row;
+        },
       },
       partyRelationship: {
         findMany: async ({
@@ -186,6 +298,11 @@ export function makeFakeTenantPrismaForGroup(
           return result.map((r) => ({ groupId: r.groupId }));
         },
       },
+      outboxEvent: {
+        createMany: async ({ data }: { data: Array<Record<string, unknown>> }) => {
+          outboxEvents.push(...data);
+        },
+      },
     };
   }
 
@@ -198,5 +315,7 @@ export function makeFakeTenantPrismaForGroup(
     groups,
     displaySettings,
     relationships,
+    groupAddresses,
+    outboxEvents,
   };
 }
