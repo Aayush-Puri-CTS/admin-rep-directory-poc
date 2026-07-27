@@ -6,4 +6,5 @@ export const PARTY_RELATIONSHIP_REPOSITORY = Symbol('IPartyRelationshipRepositor
 export interface IPartyRelationshipRepository {
   save(relationship: PartyRelationship): Promise<void>;
   findGroupsByRepId(repId: RepId): Promise<PartyRelationship[]>;
+  findServicingRepByGroupId(groupId: string): Promise<PartyRelationship | null>;
 }
