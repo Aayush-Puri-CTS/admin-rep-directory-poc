@@ -25,6 +25,7 @@ function makeRelationshipRepo(): { repo: IPartyRelationshipRepository; saved: ()
   let saved: PartyRelationship;
   const repo: IPartyRelationshipRepository = {
     findGroupsByRepId: jest.fn<Promise<PartyRelationship[]>, [RepId]>().mockResolvedValue([]),
+    findServicingRepByGroupId: jest.fn<Promise<PartyRelationship | null>, [string]>().mockResolvedValue(null),
     save: jest.fn<Promise<void>, [PartyRelationship]>().mockImplementation(async (r) => { saved = r; }),
   };
   return { repo, saved: () => saved };
