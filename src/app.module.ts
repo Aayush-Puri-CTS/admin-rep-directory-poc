@@ -1,6 +1,7 @@
 import { MiddlewareConsumer, Module, NestModule, RequestMethod } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { NatsModule } from './adapters/driven/nats/nats.module';
+import { GroupModule } from './adapters/driving/http/group.module';
 import { PartyIdentityModule } from './adapters/driving/http/party-identity.module';
 import { RepModule } from './adapters/driving/http/rep.module';
 import { TenantMiddleware } from './adapters/driving/http/middleware/tenant.middleware';
@@ -14,6 +15,7 @@ import { PrismaModule } from './infrastructure/modules/prisma.module';
     NatsModule,
     OutboxModule,
     RepModule,
+    GroupModule,
     PartyIdentityModule,
   ],
 })
