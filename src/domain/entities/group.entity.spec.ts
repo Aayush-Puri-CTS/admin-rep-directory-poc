@@ -1,8 +1,23 @@
+import { GroupAddress } from '../value-objects/group-address.vo';
+import { GroupAddressType } from '../value-objects/group-address-type';
 import { GroupContact } from '../value-objects/group-contact.vo';
+import { GroupDisplaySettings } from '../value-objects/group-display-settings.vo';
 import { GroupId } from '../value-objects/group-id.vo';
 import { GroupProfile } from '../value-objects/group-profile.vo';
 import { GroupStatus } from '../value-objects/group-status';
 import { Group, GroupProps } from './group.entity';
+
+function makeAddress(overrides?: Partial<Parameters<typeof GroupAddress.create>[0]>) {
+  return GroupAddress.create({
+    id: 'addr-1',
+    type: GroupAddressType.MAILING,
+    address1: '123 Main St',
+    city: 'Springfield',
+    state: 'IL',
+    zip: '62701',
+    ...overrides,
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Test helpers
@@ -271,6 +286,200 @@ describe('updateContact()', () => {
     const evt = group.domainEvents.find((e) => e.type === 'GroupContactUpdated');
     expect(evt?.payload?.firstName).toBe('Bob');
     expect(evt?.payload?.email).toBe('bob@example.com');
+  });
+});
+
+describe('updateDetails()', () => {
+  it('updates both profile and contact and raises both events', () => {
+    const group = activeGroup();
+    group.updateDetails(
+      makeProfile({ groupName: 'Combined Inc' }),
+      makeContact({ firstName: 'Carol', email: 'carol@example.com' }),
+    );
+    expect(group.profile.groupName).toBe('Combined Inc');
+    expect(group.contact.firstName).toBe('Carol');
+    const types = group.domainEvents.map((e) => e.type);
+    expect(types).toEqual(['GroupProfileUpdated', 'GroupContactUpdated']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Addresses
+// ---------------------------------------------------------------------------
+
+describe('addAddress()', () => {
+  it('appends the address', () => {
+    const group = activeGroup();
+    group.addAddress(makeAddress());
+    expect(group.addresses).toHaveLength(1);
+    expect(group.addresses[0].id).toBe('addr-1');
+  });
+
+  it('raises a GroupAddressAdded event', () => {
+    const group = activeGroup();
+    group.addAddress(makeAddress());
+    expect(group.domainEvents[0].type).toBe('GroupAddressAdded');
+  });
+});
+
+describe('deleteAddress()', () => {
+  it('removes the matching address', () => {
+    const group = activeGroup();
+    group.addAddress(makeAddress());
+    group.clearDomainEvents();
+    group.deleteAddress('addr-1');
+    expect(group.addresses).toHaveLength(0);
+  });
+
+  it('raises a GroupAddressDeleted event', () => {
+    const group = activeGroup();
+    group.addAddress(makeAddress());
+    group.clearDomainEvents();
+    group.deleteAddress('addr-1');
+    expect(group.domainEvents[0].type).toBe('GroupAddressDeleted');
+  });
+
+  it('throws when the address does not exist', () => {
+    const group = activeGroup();
+    expect(() => group.deleteAddress('missing')).toThrow('Address not found: missing');
+  });
+});
+
+describe('setPrimaryAddress()', () => {
+  it('marks the target primary and clears isPrimary on others', () => {
+    const group = activeGroup();
+    group.addAddress(makeAddress({ id: 'addr-1', isPrimary: true }));
+    group.addAddress(makeAddress({ id: 'addr-2', isPrimary: false }));
+    group.clearDomainEvents();
+
+    group.setPrimaryAddress('addr-2');
+
+    expect(group.addresses.find((a) => a.id === 'addr-2')?.isPrimary).toBe(true);
+    expect(group.addresses.find((a) => a.id === 'addr-1')?.isPrimary).toBe(false);
+  });
+
+  it('raises a GroupPrimaryAddressSet event', () => {
+    const group = activeGroup();
+    group.addAddress(makeAddress());
+    group.clearDomainEvents();
+    group.setPrimaryAddress('addr-1');
+    expect(group.domainEvents[0].type).toBe('GroupPrimaryAddressSet');
+  });
+
+  it('throws when the address does not exist', () => {
+    const group = activeGroup();
+    expect(() => group.setPrimaryAddress('missing')).toThrow('Address not found: missing');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Display settings
+// ---------------------------------------------------------------------------
+
+describe('saveDisplaySettings()', () => {
+  it('sets displaySettings', () => {
+    const group = activeGroup();
+    group.saveDisplaySettings(GroupDisplaySettings.create({ themeId: 'theme-1' }));
+    expect(group.displaySettings?.themeId).toBe('theme-1');
+  });
+
+  it('raises a GroupDisplaySettingsSaved event', () => {
+    const group = activeGroup();
+    group.saveDisplaySettings(GroupDisplaySettings.create());
+    expect(group.domainEvents[0].type).toBe('GroupDisplaySettingsSaved');
+  });
+});
+
+describe('updateDisplayTheme()', () => {
+  it('replaces themeId when display settings already exist', () => {
+    const group = activeGroup();
+    group.saveDisplaySettings(GroupDisplaySettings.create({ themeId: 'old' }));
+    group.clearDomainEvents();
+    group.updateDisplayTheme('new');
+    expect(group.displaySettings?.themeId).toBe('new');
+  });
+
+  it('raises a GroupDisplayThemeUpdated event', () => {
+    const group = activeGroup();
+    group.saveDisplaySettings(GroupDisplaySettings.create());
+    group.clearDomainEvents();
+    group.updateDisplayTheme('new');
+    expect(group.domainEvents[0].type).toBe('GroupDisplayThemeUpdated');
+  });
+
+  it('throws when no display settings exist yet (no create-on-write)', () => {
+    const group = activeGroup();
+    expect(() => group.updateDisplayTheme('new')).toThrow(
+      'Cannot update display theme: Group has no display settings saved yet',
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Logo / cover photo
+// ---------------------------------------------------------------------------
+
+describe('updateLogo() / removeLogo()', () => {
+  it('sets logoUrl and logoUploadedAt', () => {
+    const group = activeGroup();
+    group.updateLogo('https://cdn/logo.png');
+    expect(group.logoUrl).toBe('https://cdn/logo.png');
+    expect(group.logoUploadedAt).toBeInstanceOf(Date);
+  });
+
+  it('raises GroupLogoUpdated', () => {
+    const group = activeGroup();
+    group.updateLogo('https://cdn/logo.png');
+    expect(group.domainEvents[0].type).toBe('GroupLogoUpdated');
+  });
+
+  it('clears logoUrl and logoUploadedAt on removeLogo()', () => {
+    const group = activeGroup();
+    group.updateLogo('https://cdn/logo.png');
+    group.clearDomainEvents();
+    group.removeLogo();
+    expect(group.logoUrl).toBeNull();
+    expect(group.logoUploadedAt).toBeNull();
+  });
+
+  it('raises GroupLogoRemoved', () => {
+    const group = activeGroup();
+    group.updateLogo('https://cdn/logo.png');
+    group.clearDomainEvents();
+    group.removeLogo();
+    expect(group.domainEvents[0].type).toBe('GroupLogoRemoved');
+  });
+});
+
+describe('updateCoverPhoto() / removeCoverPhoto()', () => {
+  it('sets coverPhotoUrl and coverPhotoUploadedAt', () => {
+    const group = activeGroup();
+    group.updateCoverPhoto('https://cdn/cover.png');
+    expect(group.coverPhotoUrl).toBe('https://cdn/cover.png');
+    expect(group.coverPhotoUploadedAt).toBeInstanceOf(Date);
+  });
+
+  it('raises GroupCoverPhotoUpdated', () => {
+    const group = activeGroup();
+    group.updateCoverPhoto('https://cdn/cover.png');
+    expect(group.domainEvents[0].type).toBe('GroupCoverPhotoUpdated');
+  });
+
+  it('clears coverPhotoUrl and coverPhotoUploadedAt on removeCoverPhoto()', () => {
+    const group = activeGroup();
+    group.updateCoverPhoto('https://cdn/cover.png');
+    group.clearDomainEvents();
+    group.removeCoverPhoto();
+    expect(group.coverPhotoUrl).toBeNull();
+    expect(group.coverPhotoUploadedAt).toBeNull();
+  });
+
+  it('raises GroupCoverPhotoRemoved', () => {
+    const group = activeGroup();
+    group.updateCoverPhoto('https://cdn/cover.png');
+    group.clearDomainEvents();
+    group.removeCoverPhoto();
+    expect(group.domainEvents[0].type).toBe('GroupCoverPhotoRemoved');
   });
 });
 
