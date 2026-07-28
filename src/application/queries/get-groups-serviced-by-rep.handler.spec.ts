@@ -20,6 +20,7 @@ function makeRelationship(groupId: string, endDate: Date | null = null): PartyRe
 function makeRepo(relationships: PartyRelationship[]): IPartyRelationshipRepository {
   return {
     findGroupsByRepId: jest.fn<Promise<PartyRelationship[]>, [RepId]>().mockResolvedValue(relationships),
+    findServicingRepByGroupId: jest.fn<Promise<PartyRelationship | null>, [string]>().mockResolvedValue(null),
     save: jest.fn<Promise<void>, [PartyRelationship]>().mockResolvedValue(undefined),
   };
 }
